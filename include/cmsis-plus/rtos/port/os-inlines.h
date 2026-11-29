@@ -242,6 +242,11 @@ namespace os
         }
       } /* namespace this_thread */
 
+      // This port has a free-running monotonic counter: clock_highres::now()
+      // reads it. The kernel takes that path only when the port defines
+      // the macro below; without it, it keeps the tick-based path.
+#define OS_HAS_PORT_CLOCK_HIGHRES_COUNTER
+
       inline constexpr bool __attribute__ ((always_inline))
       clock_highres::has_hardware_counter (void) noexcept
       {
