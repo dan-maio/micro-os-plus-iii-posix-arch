@@ -34,7 +34,10 @@
   "license": "MIT",
   "config": {},
   "dependencies": {},
-  "devDependencies": {},
+  "devDependencies": {
+    "json5": "^2.2.3",
+    "liquidjs": "^10.30.1"
+  },
   "xpack": {
     "minimumXpmRequired": "0.16.2",
     "dependencies": {},
@@ -44,6 +47,10 @@
       "install": [
         "npm install",
         "xpm install"
+      ],
+      "xcdl-export": [
+        "node maintenance/scripts/xcdl-export.mjs xcdl-package.jsonc",
+        "cmake-format -c maintenance/config/.cmake-format.py -i CMakeLists.txt"
       ]
     },
     "buildConfigurations": {}

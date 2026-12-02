@@ -1,0 +1,50 @@
+{
+  "$schema": "https://xpack.github.io/xcdl/schemas/xcdl-2.0.0.json",
+  "minimumXcdlRequired": "2.0.0",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 Liviu Ionescu. All rights reserved.",
+  "cdlComponents": [
+    {
+      "id": "micro-os-plus.iii-devices-hostfile-sd",
+      "display": "Host-file SD card",
+      "description": "The SD card as a file on the host (posix-io block device).",
+      "publicIncludeFolders": [
+        "drivers/include",
+        "soc/native/include"
+      ],
+      "sourceFiles": [
+        "soc/native/src/sd_hostfile.cpp"
+      ],
+      "publicDefines": [
+        "SD_BACKEND_HOSTFILE"
+      ],
+      "alias": "micro-os-plus::devices-hostfile-sd"
+    },
+    {
+      "id": "micro-os-plus.iii-posix-arch",
+      "display": "POSIX port",
+      "description": "The SMP kernel on the development machine: host threads as CPUs.",
+      "publicIncludeFolders": [
+        "include"
+      ],
+      "sourceFiles": [
+        "src/rtos/os-core.cpp",
+        "src/host_cpu.cpp",
+        "src/exception_handler.cpp",
+        "src/free-store.cpp",
+        "src/diag/trace-posix.cpp",
+        "src/board-contract.cpp"
+      ],
+      "publicDefines": [
+        "_XOPEN_SOURCE=700",
+        "_GNU_SOURCE"
+      ],
+      "dependencies": [
+        "micro-os-plus.iii",
+        "pthread",
+        "rt"
+      ],
+      "alias": "micro-os-plus::posix-arch"
+    }
+  ]
+}
