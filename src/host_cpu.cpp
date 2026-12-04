@@ -89,30 +89,6 @@ namespace
   uint32_t g_ticks_owed[OS_NCPU];
 #endif
 
-#if (defined(__APPLE__) || defined(UOS_DIAG_SIGNALS)) \
-    && !defined(OS_POSIX_HAS_THREAD_TIMERS)
-  /* TEMPORARY DIAGNOSTIC, NOT TO KEEP: per-CPU signal-path counters,
-   * printed once a second by the tick thread. */
-#define UOS_DIAG_ON 1
-  struct diag_counters
-  {
-    unsigned tick_sent, tick_kill_err, ipi_sent, ipi_kill_err;
-    unsigned tick_got, ipi_got, ep_none, ep_locked, ep_klock, ep_switch;
-    unsigned ep_back, wfi_in, wfi_out;
-  };
-  diag_counters g_diag[OS_NCPU];
-  /* Round 2: each CPU's own pthread_self(), and the membership of the tick
-   * and IPI signals in the last sigsuspend() mask, stored plus one, so 0
-   * means never recorded (printed as -1). */
-  pthread_t g_diag_self[OS_NCPU];
-  int g_diag_wfi_tick_blocked[OS_NCPU];
-  int g_diag_wfi_ipi_blocked[OS_NCPU];
-  int g_diag_body_tick_blocked[OS_NCPU];
-#define DIAG_INC(cpu, f) __atomic_fetch_add (&g_diag[cpu].f, 1U, __ATOMIC_RELAXED)
-#else
-#define DIAG_INC(cpu, f) ((void)0)
-#endif
-
   /* What a never-run context must call. Recovered by the trampoline from the
    * two pointers makecontext() carries for it. */
   using body_t = void (*) (void*);
@@ -153,33 +129,22 @@ namespace
   {
     if (scheduler::_port_ctx_pending[cpu] == 0)
       {
-        DIAG_INC (cpu, ep_none);
         return;
       }
 
     if (os::rtos::scheduler::locked ())
       {
         // Still masked by the kernel; the next tick will find it pending.
-        DIAG_INC (cpu, ep_locked);
         return;
       }
 
     if (scheduler::_smp_klock.owner == cpu && scheduler::_smp_klock.depth > 0)
       {
-        DIAG_INC (cpu, ep_klock);
         return;
       }
 
     scheduler::_port_ctx_pending[cpu] = 0;
-    DIAG_INC (cpu, ep_switch);
     scheduler::switch_stacks (nullptr);
-    {
-      const unsigned now_cpu = port_cpu_id ();
-      if (now_cpu < OS_NCPU)
-        {
-          DIAG_INC (now_cpu, ep_back);
-        }
-    }
   }
 
   /* Put `errno` back, out of line.
@@ -225,7 +190,6 @@ namespace
         return;
       }
 
-    DIAG_INC (cpu, tick_got);
     interrupts::_in_isr[cpu] = true;
 
     // Only CPU 0 advances the kernel clock. Every CPU tickles itself into
@@ -276,7 +240,6 @@ namespace
         return;
       }
 
-    DIAG_INC (cpu, ipi_got);
     interrupts::_in_isr[cpu] = true;
     scheduler::_port_ctx_pending[cpu] = 1;
     interrupts::_in_isr[cpu] = false;
@@ -374,80 +337,9 @@ namespace
               {
                 __atomic_fetch_add (&g_ticks_owed[cpu], periods,
                                     __ATOMIC_RELEASE);
-#if defined(UOS_DIAG_ON)
-                DIAG_INC (cpu, tick_sent);
-                if (::pthread_kill (g_cpu_thread[cpu], clock::signal_number ())
-                    != 0)
-                  {
-                    DIAG_INC (cpu, tick_kill_err);
-                  }
-#else
                 ::pthread_kill (g_cpu_thread[cpu], clock::signal_number ());
-#endif
               }
           }
-#if defined(UOS_DIAG_ON)
-        {
-          static timespec last;
-          timespec now;
-          clock_gettime (CLOCK_MONOTONIC, &now);
-          if (last.tv_sec == 0)
-            {
-              last = now;
-            }
-          if (timespec_diff_ns (now, last) >= 1000000000LL)
-            {
-              last = now;
-              for (unsigned c = 0; c < OS_NCPU; ++c)
-                {
-                  diag_counters d;
-                  std::memcpy (&d, &g_diag[c], sizeof (d));
-                  char buf[320];
-                  const int n = std::snprintf (
-                      buf, sizeof (buf),
-                      "[diag c%u] tick sent=%u err=%u got=%u | ipi sent=%u "
-                      "err=%u got=%u | ep none=%u locked=%u klock=%u "
-                      "switch=%u back=%u | wfi in=%u out=%u\n",
-                      c, d.tick_sent, d.tick_kill_err, d.tick_got, d.ipi_sent,
-                      d.ipi_kill_err, d.ipi_got, d.ep_none, d.ep_locked,
-                      d.ep_klock, d.ep_switch, d.ep_back, d.wfi_in, d.wfi_out);
-                  if (n > 0)
-                    {
-                      (void)::write (2, buf, static_cast<size_t> (n));
-                    }
-                  uint64_t tid_target = 0;
-                  uint64_t tid_self = 0;
-#if defined(__APPLE__)
-                  if (g_cpu_thread[c] != nullptr)
-                    {
-                      pthread_threadid_np (g_cpu_thread[c], &tid_target);
-                    }
-                  if (g_diag_self[c] != nullptr)
-                    {
-                      pthread_threadid_np (g_diag_self[c], &tid_self);
-                    }
-#endif
-                  const int m = std::snprintf (
-                      buf, sizeof (buf),
-                      "[diag c%u] target=%p (tid %llu) self=%p (tid %llu) "
-                      "same=%d | wfi mask: tick blocked=%d ipi blocked=%d | "
-                      "body: tick blocked=%d\n",
-                      c, reinterpret_cast<void*> (g_cpu_thread[c]),
-                      static_cast<unsigned long long> (tid_target),
-                      reinterpret_cast<void*> (g_diag_self[c]),
-                      static_cast<unsigned long long> (tid_self),
-                      ::pthread_equal (g_cpu_thread[c], g_diag_self[c]) ? 1 : 0,
-                      g_diag_wfi_tick_blocked[c] - 1,
-                      g_diag_wfi_ipi_blocked[c] - 1,
-                      g_diag_body_tick_blocked[c] - 1);
-                  if (m > 0)
-                    {
-                      (void)::write (2, buf, static_cast<size_t> (m));
-                    }
-                }
-            }
-        }
-#endif
       }
 
     return nullptr;
@@ -543,15 +435,6 @@ namespace
     host_cpu::current_thread (cpu)
         = reinterpret_cast<os::rtos::thread*> (&fake_thread[cpu]);
 
-#if defined(UOS_DIAG_ON)
-    g_diag_self[cpu] = ::pthread_self ();
-    {
-      sigset_t cur;
-      ::pthread_sigmask (SIG_SETMASK, nullptr, &cur);
-      g_diag_body_tick_blocked[cpu]
-          = sigismember (&cur, clock::signal_number ()) + 1;
-    }
-#endif
     g_cpu_up[cpu] = true;
 
     host_cpu::start_this_cpu_tick ();
@@ -649,9 +532,6 @@ namespace host_cpu
       }
 
     g_cpu_thread[0] = ::pthread_self ();
-#if defined(UOS_DIAG_ON)
-    g_diag_self[0] = ::pthread_self ();
-#endif
     g_cpu_up[0] = true;
     g_core_stage[0] = 3;
 
@@ -716,16 +596,7 @@ namespace host_cpu
   {
     if (cpu < OS_NCPU && g_cpu_up[cpu])
       {
-#if defined(UOS_DIAG_ON)
-        DIAG_INC (cpu, ipi_sent);
-        if (::pthread_kill (g_cpu_thread[cpu], clock::ipi_signal_number ())
-            != 0)
-          {
-            DIAG_INC (cpu, ipi_kill_err);
-          }
-#else
         ::pthread_kill (g_cpu_thread[cpu], clock::ipi_signal_number ());
-#endif
       }
   }
 
@@ -841,36 +712,3 @@ port_smp_ipi (unsigned cpu)
 }
 
 #endif /* defined(__APPLE__) || defined(__linux__) */
-
-#if defined(UOS_DIAG_ON)
-// TEMPORARY DIAGNOSTIC, NOT TO KEEP: called around the idle sigsuspend().
-extern "C" void
-uos_diag_wfi_mask (const sigset_t* mask)
-{
-  const unsigned cpu = port_cpu_id ();
-  if (cpu < OS_NCPU)
-    {
-      g_diag_wfi_tick_blocked[cpu]
-          = sigismember (mask, clock::signal_number ()) + 1;
-      g_diag_wfi_ipi_blocked[cpu]
-          = sigismember (mask, clock::ipi_signal_number ()) + 1;
-    }
-}
-
-extern "C" void
-uos_diag_wfi (int out)
-{
-  const unsigned cpu = port_cpu_id ();
-  if (cpu < OS_NCPU)
-    {
-      if (out)
-        {
-          DIAG_INC (cpu, wfi_out);
-        }
-      else
-        {
-          DIAG_INC (cpu, wfi_in);
-        }
-    }
-}
-#endif
