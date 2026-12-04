@@ -90,6 +90,8 @@ namespace os
 // TEMPORARY DIAGNOSTIC, NOT TO KEEP (host_cpu.cpp).
 extern "C" void
 uos_diag_wfi (int out);
+extern "C" void
+uos_diag_wfi_mask (const sigset_t* mask);
 #endif
 
 namespace os
@@ -263,6 +265,7 @@ namespace os
 #if (defined(__APPLE__) || defined(UOS_DIAG_SIGNALS)) \
     && !defined(OS_POSIX_HAS_THREAD_TIMERS)
           // TEMPORARY DIAGNOSTIC, NOT TO KEEP.
+          uos_diag_wfi_mask (&mask);
           uos_diag_wfi (0);
           ::sigsuspend (&mask);
           uos_diag_wfi (1);
