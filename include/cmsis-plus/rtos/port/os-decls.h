@@ -164,22 +164,47 @@ namespace os
 
       namespace clock
       {
-        /* Not SIGALRM. ITIMER_REAL and SIGALRM are process-wide; this port
-         * gives every CPU its own timer_create() timer, and a real-time
-         * signal because those queue rather than coalesce.
+        /* How the per-CPU tick is made. Linux: a timer_create() timer per
+         * CPU thread (SIGEV_THREAD_ID) and real-time signals. Elsewhere
+         * (macOS has neither), or on Linux with OS_USE_POSIX_TICK_THREAD
+         * defined, to exercise that path where it can be tested: a tick
+         * thread and ordinary signals (host_cpu.cpp). */
+#if defined(__linux__) && !defined(OS_USE_POSIX_TICK_THREAD)
+#define OS_POSIX_HAS_THREAD_TIMERS 1
+#endif
+
+        /* Not SIGALRM. ITIMER_REAL and SIGALRM are process-wide; on Linux
+         * this port gives every CPU its own timer_create() timer, and a
+         * real-time signal because those queue rather than coalesce. macOS
+         * has neither: a tick thread signals each CPU (host_cpu.cpp).
          *
          * Functions, not constants: glibc's SIGRTMIN expands to a call to
          * __libc_current_sigrtmin(), so it is not a constant expression. */
         inline int
         signal_number (void)
         {
+#if defined(OS_POSIX_HAS_THREAD_TIMERS)
           return SIGRTMIN;
+#else
+          /* macOS has no real-time signals: an ordinary one, not used by
+           * the tests (the CMSIS RTOS validator's shim takes SIGUSR1 and
+           * SIGALRM). A pending ordinary signal absorbs the next one; the
+           * tick counts what it owes (host_cpu.cpp). */
+          return SIGUSR2;
+#endif
         }
 
         inline int
         ipi_signal_number (void)
         {
+#if defined(OS_POSIX_HAS_THREAD_TIMERS)
           return SIGRTMIN + 1;
+#else
+          /* Only ever sent with pthread_kill(); no ITIMER_VIRTUAL is used,
+           * so the name is all it shares with that timer. An IPI absorbed
+           * by a pending one loses nothing: both only ask to reschedule. */
+          return SIGVTALRM;
+#endif
         }
       } /* namespace clock */
 

@@ -213,7 +213,7 @@ namespace exception
     struct sigaction sa; // `sigaction` is also a function: the tag is required
     std::memset (&sa, 0, sizeof (sa));
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    ::sigemptyset (&sa.sa_mask);
+    sigemptyset (&sa.sa_mask);
     sa.sa_sigaction = fault_handler;
 
     // SA_ONSTACK here, and NOT on the tick -- the two are opposite cases and

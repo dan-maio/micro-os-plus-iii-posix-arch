@@ -32,7 +32,9 @@
 
 #include <pthread.h>
 #include <signal.h>
+#if defined(__linux__)
 #include <sys/syscall.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -72,6 +74,13 @@ namespace
   };
 
   publish_slot g_publish[OS_NCPU];
+
+#if !defined(OS_POSIX_HAS_THREAD_TIMERS)
+  /* macOS tick: which CPUs have armed it, and the ticks each CPU is owed
+   * (see tick_thread_body()). */
+  bool g_tick_armed[OS_NCPU];
+  uint32_t g_ticks_owed[OS_NCPU];
+#endif
 
   /* What a never-run context must call. Recovered by the trampoline from the
    * two pointers makecontext() carries for it. */
@@ -176,20 +185,29 @@ namespace
 
     interrupts::_in_isr[cpu] = true;
 
-#if defined(__linux__)
     // Only CPU 0 advances the kernel clock. Every CPU tickles itself into
     // re-picking. This is the BCM2837 arrangement exactly: four cores take
     // the 1 ms PPI, one calls os_systick_handler().
+#if defined(OS_POSIX_HAS_THREAD_TIMERS)
     if (cpu == 0)
       {
         os_systick_handler ();
       }
 #else
-    // On non-Linux where per-thread timers are not available (SIGEV_SIGNAL
-    // process-directed delivery), guarantee os_systick_handler() is called
-    // regardless of which host thread received the tick signal so the clock
-    // does not stall.
-    os_systick_handler ();
+    // An ordinary signal does not queue: ticks raised while one was pending
+    // were absorbed by it, and the tick thread counted them. CPU 0 pays
+    // them all, so the kernel clock does not fall behind.
+    {
+      uint32_t owed = __atomic_exchange_n (&g_ticks_owed[cpu], 0U,
+                                           __ATOMIC_ACQ_REL);
+      if (cpu == 0)
+        {
+          for (; owed > 0; --owed)
+            {
+              os_systick_handler ();
+            }
+        }
+    }
 #endif
 
     scheduler::_port_ctx_pending[cpu] = 1;
@@ -224,6 +242,88 @@ namespace
     restore_errno (saved);
   }
 
+#if !defined(OS_POSIX_HAS_THREAD_TIMERS)
+  /*
+   * The tick without per-thread timers (macOS).
+   *
+   * macOS has neither timer_create() nor SIGEV_THREAD_ID, and ITIMER_REAL
+   * would deliver to an arbitrary thread. One host thread does what the
+   * Linux per-thread timers do: every period it sends the tick signal to
+   * each CPU whose tick is armed, with pthread_kill(), so a tick is still a
+   * per-CPU event. It blocks every signal, so no process-directed signal
+   * (the validator's SIGALRM, for one) is ever delivered to it.
+   */
+  pthread_t g_tick_thread;
+  bool g_tick_thread_started;
+
+  void
+  timespec_add_ns (timespec& t, long ns)
+  {
+    t.tv_nsec += ns;
+    while (t.tv_nsec >= 1000000000L)
+      {
+        t.tv_nsec -= 1000000000L;
+        t.tv_sec += 1;
+      }
+  }
+
+  long long
+  timespec_diff_ns (const timespec& a, const timespec& b)
+  {
+    return (static_cast<long long> (a.tv_sec) - b.tv_sec) * 1000000000LL
+           + (a.tv_nsec - b.tv_nsec);
+  }
+
+  void*
+  tick_thread_body (void*)
+  {
+    const long period_ns = 1000000000L / OS_INTEGER_SYSTICK_FREQUENCY_HZ;
+
+    timespec next;
+    clock_gettime (CLOCK_MONOTONIC, &next);
+
+    for (;;)
+      {
+        timespec_add_ns (next, period_ns);
+
+        // No clock_nanosleep() on macOS: sleep what is left to the deadline,
+        // again if a signal cut the sleep short.
+        for (;;)
+          {
+            timespec now;
+            clock_gettime (CLOCK_MONOTONIC, &now);
+            const long long left = timespec_diff_ns (next, now);
+            if (left <= 0)
+              {
+                // More than a period late (the host stalled): start again
+                // from now rather than fire a burst, as an overrun Linux
+                // timer delivers one signal, not one per period missed.
+                if (left < -period_ns)
+                  {
+                    next = now;
+                  }
+                break;
+              }
+            timespec req;
+            req.tv_sec = static_cast<time_t> (left / 1000000000LL);
+            req.tv_nsec = static_cast<long> (left % 1000000000LL);
+            nanosleep (&req, nullptr);
+          }
+
+        for (unsigned cpu = 0; cpu < OS_NCPU; ++cpu)
+          {
+            if (__atomic_load_n (&g_tick_armed[cpu], __ATOMIC_ACQUIRE))
+              {
+                __atomic_fetch_add (&g_ticks_owed[cpu], 1U, __ATOMIC_RELEASE);
+                ::pthread_kill (g_cpu_thread[cpu], clock::signal_number ());
+              }
+          }
+      }
+
+    return nullptr;
+  }
+#endif /* !defined(OS_POSIX_HAS_THREAD_TIMERS) */
+
   /* One per CPU, never shared: a CPU reporting a fault is not going anywhere
    * else while it does so. SIGSTKSZ is a minimum, and the reporting path
    * formats numbers, so it gets room. */
@@ -232,10 +332,10 @@ namespace
   void
   arm_tick (void)
   {
+#if defined(OS_POSIX_HAS_THREAD_TIMERS)
     /* struct */ sigevent sev;
     std::memset (&sev, 0, sizeof (sev));
 
-#if defined(__linux__)
     // SIGEV_THREAD_ID, not ITIMER_REAL.
     //
     // ITIMER_REAL delivers SIGALRM to an ARBITRARY thread of the process, so
@@ -245,15 +345,6 @@ namespace
     // what a per-core timer actually is.
     sev.sigev_notify = SIGEV_THREAD_ID;
     sev._sigev_un._tid = static_cast<int> (::syscall (SYS_gettid));
-#else
-    // On non-Linux (e.g. Darwin/BSD), per-thread timer creation is not available.
-    // Arm the process timer only on CPU 0 to prevent N timers firing concurrently.
-    if (port_cpu_id () != 0)
-      {
-        return;
-      }
-    sev.sigev_notify = SIGEV_SIGNAL;
-#endif
     sev.sigev_signo = clock::signal_number ();
 
     timer_t timer;
@@ -274,6 +365,31 @@ namespace
       {
         fatal ("timer_settime");
       }
+#else
+    // Arm this CPU's tick; the first CPU to arm starts the tick thread.
+    const unsigned cpu = port_cpu_id ();
+    if (cpu >= OS_NCPU)
+      {
+        return;
+      }
+    __atomic_store_n (&g_tick_armed[cpu], true, __ATOMIC_RELEASE);
+
+    if (!__atomic_exchange_n (&g_tick_thread_started, true, __ATOMIC_ACQ_REL))
+      {
+        // Created with every signal blocked, which it inherits.
+        sigset_t all;
+        sigset_t old;
+        sigfillset (&all);
+        ::pthread_sigmask (SIG_SETMASK, &all, &old);
+        if (::pthread_create (&g_tick_thread, nullptr, tick_thread_body,
+                              nullptr)
+            != 0)
+          {
+            fatal ("pthread_create(tick)");
+          }
+        ::pthread_sigmask (SIG_SETMASK, &old, nullptr);
+      }
+#endif
   }
 
   void*
@@ -358,9 +474,9 @@ namespace host_cpu
     // with EINTR; the tests print through write(), a thousand times a second.
     // No SA_ONSTACK -- see irq_epilogue() above.
     sa.sa_flags = SA_SIGINFO | SA_RESTART;
-    ::sigemptyset (&sa.sa_mask);
-    ::sigaddset (&sa.sa_mask, clock::signal_number ());
-    ::sigaddset (&sa.sa_mask, clock::ipi_signal_number ());
+    sigemptyset (&sa.sa_mask);
+    sigaddset (&sa.sa_mask, clock::signal_number ());
+    sigaddset (&sa.sa_mask, clock::ipi_signal_number ());
 
     sa.sa_sigaction = tick_handler;
     if (::sigaction (clock::signal_number (), &sa, nullptr) != 0)

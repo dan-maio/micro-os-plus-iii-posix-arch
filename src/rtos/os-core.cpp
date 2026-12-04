@@ -133,9 +133,9 @@ namespace os
         {
           // Must be done before the first critical section: every mask
           // operation in this port names this set.
-          ::sigemptyset (&interrupts::irq_set);
-          ::sigaddset (&interrupts::irq_set, clock::signal_number ());
-          ::sigaddset (&interrupts::irq_set, clock::ipi_signal_number ());
+          sigemptyset (&interrupts::irq_set);
+          sigaddset (&interrupts::irq_set, clock::signal_number ());
+          sigaddset (&interrupts::irq_set, clock::ipi_signal_number ());
 
           for (unsigned c = 0; c < OS_NCPU; ++c)
             {
@@ -244,8 +244,8 @@ namespace os
           // an idle CPU costs nothing while still being preemptible.
           sigset_t mask;
           ::pthread_sigmask (SIG_SETMASK, nullptr, &mask);
-          ::sigdelset (&mask, clock::signal_number ());
-          ::sigdelset (&mask, clock::ipi_signal_number ());
+          sigdelset (&mask, clock::signal_number ());
+          sigdelset (&mask, clock::ipi_signal_number ());
           ::sigsuspend (&mask);
         }
 
@@ -541,9 +541,9 @@ namespace os
          * is preemptible like any other.
          */
 #if !defined(OS_INCLUDE_LIBUCONTEXT)
-        ::sigemptyset (&ctx->uc_sigmask);
-        ::sigaddset (&ctx->uc_sigmask, clock::signal_number ());
-        ::sigaddset (&ctx->uc_sigmask, clock::ipi_signal_number ());
+        sigemptyset (&ctx->uc_sigmask);
+        sigaddset (&ctx->uc_sigmask, clock::signal_number ());
+        sigaddset (&ctx->uc_sigmask, clock::ipi_signal_number ());
 #endif
 
         host_cpu::make_entry (ctx, func, args);

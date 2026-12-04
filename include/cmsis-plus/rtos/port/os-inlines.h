@@ -194,7 +194,7 @@ namespace os
             }
           scheduler::_smp_klock.depth = scheduler::_smp_klock.depth + 1;
 
-          return ::sigismember (&old, clock::signal_number ()) != 0;
+          return sigismember (&old, clock::signal_number ()) != 0;
         }
 
         inline void __attribute__ ((always_inline))
@@ -222,7 +222,7 @@ namespace os
         {
           sigset_t old;
           ::pthread_sigmask (SIG_UNBLOCK, &irq_set, &old);
-          return ::sigismember (&old, clock::signal_number ()) != 0;
+          return sigismember (&old, clock::signal_number ()) != 0;
         }
 
         inline void __attribute__ ((always_inline))
