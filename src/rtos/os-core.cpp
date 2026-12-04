@@ -85,6 +85,13 @@ namespace os
 }
 #endif /* defined(OS_USE_SMP_SCHEDULER) */
 
+#if (defined(__APPLE__) || defined(UOS_DIAG_SIGNALS)) \
+    && !defined(OS_POSIX_HAS_THREAD_TIMERS)
+// TEMPORARY DIAGNOSTIC, NOT TO KEEP (host_cpu.cpp).
+extern "C" void
+uos_diag_wfi (int out);
+#endif
+
 namespace os
 {
   namespace rtos
@@ -253,7 +260,15 @@ namespace os
           ::pthread_sigmask (SIG_SETMASK, nullptr, &mask);
           sigdelset (&mask, clock::signal_number ());
           sigdelset (&mask, clock::ipi_signal_number ());
+#if (defined(__APPLE__) || defined(UOS_DIAG_SIGNALS)) \
+    && !defined(OS_POSIX_HAS_THREAD_TIMERS)
+          // TEMPORARY DIAGNOSTIC, NOT TO KEEP.
+          uos_diag_wfi (0);
           ::sigsuspend (&mask);
+          uos_diag_wfi (1);
+#else
+          ::sigsuspend (&mask);
+#endif
         }
 
         // --------------------------------------------------------------------
