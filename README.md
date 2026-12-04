@@ -7,6 +7,12 @@
 This project provides support for running µOS++ on POSIX
 platforms like macOS and GNU/Linux.
 
+In the SMP fork (`smp` branch), the multi-CPU port is verified on GNU/Linux.
+On macOS, which has no per-thread timers, a tick thread sends the tick to
+each CPU with `pthread_kill()`; the port builds and runs there, but the
+secondary CPUs never receive their signals, so the SMP tests fail. See
+`MACOS-NATIVE-TESTS.md` in the µOS++ IIIe SMP suite.
+
 The open-source project is hosted on GitHub as
 [micro-os-plus/micro-os-plus-iii-posix-arch](https://github.com/micro-os-plus/micro-os-plus-iii-posix-arch).
 
