@@ -25,6 +25,12 @@
 #pragma clang diagnostic ignored "-Wcast-function-type-strict"
 #endif
 
+// On macOS, _XOPEN_SOURCE hides dladdr() and Dl_info; _DARWIN_C_SOURCE
+// brings them back.
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
+
 #include <csignal>
 #include <cstring>
 #include <initializer_list>
@@ -93,7 +99,12 @@ namespace
         return 0;
       }
     ucontext_t* uc = static_cast<ucontext_t*> (ucontext);
-#if defined(__x86_64__)
+#if defined(__APPLE__) && defined(__x86_64__)
+    return static_cast<std::uint64_t> (uc->uc_mcontext->__ss.__rip);
+#elif defined(__APPLE__) && defined(__aarch64__)
+    return static_cast<std::uint64_t> (
+        __darwin_arm_thread_state64_get_pc (uc->uc_mcontext->__ss));
+#elif defined(__x86_64__)
     return static_cast<std::uint64_t> (uc->uc_mcontext.gregs[REG_RIP]);
 #elif defined(__i386__)
     return static_cast<std::uint64_t> (uc->uc_mcontext.gregs[REG_EIP]);

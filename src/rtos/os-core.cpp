@@ -45,6 +45,13 @@
 #pragma clang diagnostic ignored "-Wcast-function-type-strict"
 #endif
 
+// macOS marks getcontext(), makecontext() and swapcontext() deprecated (they
+// still work there, and are what upstream's port uses); without this the
+// -Werror builds stop on them.
+#if defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
