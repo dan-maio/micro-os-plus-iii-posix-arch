@@ -143,7 +143,6 @@ _local_compile_definitions += [
 _local_dependencies += [
   micro_os_plus_iii_dependency,
   pthread_dependency,
-  rt_dependency,
 ]
 
 # The dependencies' C/C++ args are lists; add them without brackets,
@@ -152,8 +151,6 @@ _local_compile_c_args += micro_os_plus_iii_dependency_compile_c_args
 _local_compile_cpp_args += micro_os_plus_iii_dependency_compile_cpp_args
 _local_compile_c_args += pthread_dependency_compile_c_args
 _local_compile_cpp_args += pthread_dependency_compile_cpp_args
-_local_compile_c_args += rt_dependency_compile_c_args
-_local_compile_cpp_args += rt_dependency_compile_cpp_args
 
 # https://mesonbuild.com/Reference-manual_functions.html#declare_dependency
 micro_os_plus_iii_posix_arch_dependency = declare_dependency(

@@ -135,7 +135,7 @@ target_compile_definitions (
 
 target_link_libraries (
   micro-os-plus-iii-posix-arch-interface INTERFACE "micro-os-plus::iii"
-                                                   "pthread" "rt"
+                                                   "pthread"
 )
 
 if (COMMAND xpack_display_target_lists)

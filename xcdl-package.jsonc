@@ -41,8 +41,7 @@
       ],
       "dependencies": [
         "micro-os-plus.iii",
-        "pthread",
-        "rt"
+        "pthread"
       ],
       "alias": "micro-os-plus::posix-arch"
     }
