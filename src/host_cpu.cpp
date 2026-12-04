@@ -482,7 +482,7 @@ namespace
     std::abort ();
   }
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !defined(OS_INCLUDE_LIBUCONTEXT)
   /*
    * makecontext() passes int arguments. glibc and macOS on Intel carry a
    * whole pointer in one, but macOS on Arm cuts it to 32 bits (the first
@@ -610,8 +610,9 @@ namespace host_cpu
     // Two pointer arguments. glibc carries them whole -- verified on this
     // host before it was relied on, because the interface is declared with
     // int arguments and a truncated `args` would be a pointer to nothing.
-#if defined(__APPLE__)
-    // Four 32-bit halves: see trampoline_halves().
+#if defined(__APPLE__) && !defined(OS_INCLUDE_LIBUCONTEXT)
+    // Four 32-bit halves: see trampoline_halves(). (libucontext reads each
+    // argument as an unsigned long, so it takes the pointers whole.)
     const uintptr_t f = reinterpret_cast<uintptr_t> (func);
     const uintptr_t a = reinterpret_cast<uintptr_t> (args);
     os_impl_makecontext (

@@ -36,7 +36,7 @@
         "src/board-contract.cpp"
       ],
       "publicDefines": [
-        "_XOPEN_SOURCE=700",
+        "_XOPEN_SOURCE=700L",
         "_GNU_SOURCE"
       ],
       "dependencies": [

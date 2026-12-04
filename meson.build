@@ -134,7 +134,7 @@ _local_sources += [
 ]
 
 _local_compile_definitions += [
-  '-D_XOPEN_SOURCE=700',
+  '-D_XOPEN_SOURCE=700L',
   '-D_GNU_SOURCE',
 ]
 

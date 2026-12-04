@@ -129,7 +129,7 @@ target_sources (
 )
 
 target_compile_definitions (
-  micro-os-plus-iii-posix-arch-interface INTERFACE "_XOPEN_SOURCE=700"
+  micro-os-plus-iii-posix-arch-interface INTERFACE "_XOPEN_SOURCE=700L"
                                                    "_GNU_SOURCE"
 )
 
