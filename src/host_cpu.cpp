@@ -482,6 +482,25 @@ namespace
     std::abort ();
   }
 
+#if defined(__APPLE__)
+  /*
+   * makecontext() passes int arguments. glibc and macOS on Intel carry a
+   * whole pointer in one, but macOS on Arm cuts it to 32 bits (the first
+   * switch then jumps to the low half of the thread's function). On macOS
+   * each pointer therefore goes as two 32-bit halves, joined again here.
+   */
+  [[noreturn]] void
+  trampoline_halves (unsigned func_lo, unsigned func_hi, unsigned args_lo,
+                     unsigned args_hi)
+  {
+    trampoline (
+        reinterpret_cast<void*> ((static_cast<uintptr_t> (func_hi) << 32)
+                                 | static_cast<uintptr_t> (func_lo)),
+        reinterpret_cast<void*> ((static_cast<uintptr_t> (args_hi) << 32)
+                                 | static_cast<uintptr_t> (args_lo)));
+  }
+#endif
+
 } /* anonymous namespace */
 
 namespace host_cpu
@@ -591,8 +610,18 @@ namespace host_cpu
     // Two pointer arguments. glibc carries them whole -- verified on this
     // host before it was relied on, because the interface is declared with
     // int arguments and a truncated `args` would be a pointer to nothing.
+#if defined(__APPLE__)
+    // Four 32-bit halves: see trampoline_halves().
+    const uintptr_t f = reinterpret_cast<uintptr_t> (func);
+    const uintptr_t a = reinterpret_cast<uintptr_t> (args);
+    os_impl_makecontext (
+        ctx, reinterpret_cast<void (*) (void)> (trampoline_halves), 4,
+        static_cast<unsigned> (f & 0xFFFFFFFFU), static_cast<unsigned> (f >> 32),
+        static_cast<unsigned> (a & 0xFFFFFFFFU), static_cast<unsigned> (a >> 32));
+#else
     os_impl_makecontext (
         ctx, reinterpret_cast<void (*) (void)> (trampoline), 2, func, args);
+#endif
 #pragma GCC diagnostic pop
   }
 
