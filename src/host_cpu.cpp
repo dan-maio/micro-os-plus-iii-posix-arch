@@ -293,6 +293,10 @@ namespace
       {
         timespec_add_ns (next, period_ns);
 
+        // The periods this wake-up delivers: one, or more when the sleep
+        // overshot the deadline.
+        uint32_t periods = 1;
+
         // No clock_nanosleep() on macOS: sleep what is left to the deadline,
         // again if a signal cut the sleep short.
         for (;;)
@@ -302,12 +306,22 @@ namespace
             const long long left = timespec_diff_ns (next, now);
             if (left <= 0)
               {
-                // More than a period late (the host stalled): start again
-                // from now rather than fire a burst, as an overrun Linux
-                // timer delivers one signal, not one per period missed.
-                if (left < -period_ns)
+                // Late. macOS sleeps several milliseconds for a 1 ms
+                // request, so a late wake-up is the normal case there: owe
+                // every period that has passed, and the tick keeps the
+                // host's time on average. After a real stall (over a
+                // second: a debugger, a suspended host) start again from
+                // now instead of delivering a burst.
+                const long long late = -left;
+                if (late > 1000000000LL)
                   {
                     next = now;
+                  }
+                else
+                  {
+                    const long long more = late / period_ns;
+                    periods += static_cast<uint32_t> (more);
+                    timespec_add_ns (next, static_cast<long> (more * period_ns));
                   }
                 break;
               }
@@ -321,7 +335,8 @@ namespace
           {
             if (__atomic_load_n (&g_tick_armed[cpu], __ATOMIC_ACQUIRE))
               {
-                __atomic_fetch_add (&g_ticks_owed[cpu], 1U, __ATOMIC_RELEASE);
+                __atomic_fetch_add (&g_ticks_owed[cpu], periods,
+                                    __ATOMIC_RELEASE);
                 ::pthread_kill (g_cpu_thread[cpu], clock::signal_number ());
               }
           }
